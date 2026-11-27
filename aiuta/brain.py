@@ -26,12 +26,12 @@ class Result:
     question: str = ""            # the shortcut we're asking "Did you mean …?" about
     heard: str = ""
     working: bool = False         # the agent has started; the window shows its progress
-    help: bool = False            # show the help call list ("I'm stuck")
-    call_helper: str = ""         # start a help call with this person, who will see the screen
+    call_family: bool = False     # start a help call: the family's phones ring ("I'm stuck")
+    call_helper: str = ""         # start a help call with this one person
 
     def to_dict(self) -> dict:
         return {"reply": self.reply, "ran": self.ran, "question": self.question,
-                "heard": self.heard, "working": self.working, "help": self.help,
+                "heard": self.heard, "working": self.working, "call_family": self.call_family,
                 "call_helper": self.call_helper}
 
 
@@ -125,8 +125,6 @@ class Brain:
             return self.t("time", time=self.loc.time(now))
         if name == "date":
             return self.t("date", date=self.loc.date(now))
-        if name == "help_call":
-            return self.t("who_to_call")
         names = [s["name"] for s in self.cfg["shortcuts"]]
         names += [c["name"] for c in self.cfg["contacts"]]
         if not names:
@@ -188,12 +186,9 @@ class Brain:
         return Result(self.t("not_understood"))
 
     def ask_for_help(self) -> Result:
-        """ "I'm stuck": call the one helper, or ask which one; else the old remote-help program."""
-        people = config.helpers(self.cfg)
-        if len(people) == 1:
-            return self.act({"intent": "help_call", "contact": people[0]["name"]})
-        if people:
-            return Result(self.t("who_to_call"), help=True)
+        """ "I'm stuck": call the family; with nobody on the list, the old remote-help program."""
+        if config.helpers(self.cfg):
+            return Result(self.t("calling_family"), call_family=True)
         for sc in self.cfg["shortcuts"]:
             if sc["action"] == "remote_help":
                 return self.run_shortcut(sc["name"])

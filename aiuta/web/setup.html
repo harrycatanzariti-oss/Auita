@@ -115,6 +115,23 @@
   <section id="s-help">
     <h2 data-t="help_title"></h2>
     <p class="hint" data-t="help_intro"></p>
+    <div class="card plans">
+      <p class="eyebrow" style="margin:6px 14px 2px;font-size:12px" data-t="route_title"></p>
+      <label class="plan"><input type="radio" name="route" value="rotate">
+        <span><b data-t="route_rotate"></b><br><small data-t="route_rotate_desc"></small></span></label>
+      <label class="plan"><input type="radio" name="route" value="in_order">
+        <span><b data-t="route_in_order"></b><br><small data-t="route_in_order_desc"></small></span></label>
+      <label class="plan"><input type="radio" name="route" value="together">
+        <span><b data-t="route_together"></b><br><small data-t="route_together_desc"></small></span></label>
+      <div class="row" style="margin:0 14px 10px">
+        <div><label for="ringSeconds" data-t="ring_seconds"></label><select id="ringSeconds"></select></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2 style="font-size:17px" data-t="button_title"></h2>
+      <p class="hint" style="margin:0" data-t="button_desc"></p>
+      <div class="row"><div><select id="buttonKey" aria-label="Key"></select></div></div>
+    </div>
     <div class="card">
       <p style="margin:0" data-t="help_how"></p>
       <details>
@@ -336,6 +353,12 @@ async function load() {
   $("#speak").checked = cfg.speak_replies;
   $("#emailService").value = cfg.email_service; $("#messaging").value = cfg.messaging;
   $("#viewerUrl").value = cfg.help.viewer_url; $("#ntfyServer").value = cfg.help.ntfy_server;
+  document.querySelector(`input[name=route][value=${cfg.help.route}]`).checked = true;
+  for (const n of [20, 30, 45, 60]) $("#ringSeconds").add(new Option(T.seconds.replace("{n}", n), n));
+  $("#ringSeconds").value = cfg.help.ring_seconds;
+  $("#buttonKey").add(new Option(T.button_none, ""));
+  for (const k of [...Array.from({ length: 12 }, (_, i) => "F" + (i + 13)), "Pause", "ScrollLock", ...Array.from({ length: 12 }, (_, i) => "F" + (i + 1))]) $("#buttonKey").add(new Option(k, k));
+  $("#buttonKey").value = cfg.help.button;
   document.querySelector(`input[name=plan][value=${cfg.plan}]`).checked = true;
   $("#awsKey").value = cfg.basic.api_key || ""; $("#awsRegion").value = cfg.basic.region;
   $("#novaModel").value = cfg.basic.model;
@@ -363,7 +386,9 @@ async function save() {
     plan: plan(), agent_mode: $("#agentMode").value,
     basic: { api_key: $("#awsKey").value, region: $("#awsRegion").value, model: $("#novaModel").value },
     plus: { api_key: $("#claudeKey").value, model: $("#claudeModel").value },
-    help: { viewer_url: $("#viewerUrl").value, ntfy_server: $("#ntfyServer").value },
+    help: { viewer_url: $("#viewerUrl").value, ntfy_server: $("#ntfyServer").value,
+            route: (document.querySelector("input[name=route]:checked") || {}).value || "rotate",
+            ring_seconds: Number($("#ringSeconds").value), button: $("#buttonKey").value },
     contacts: [...$("#people").children].map(readPerson).filter(p => p.name),
     shortcuts: [...$("#shortcuts").children].map(readShortcut).filter(s => s.name || s.target) };
   const languageChanged = body.language !== cfg.language;

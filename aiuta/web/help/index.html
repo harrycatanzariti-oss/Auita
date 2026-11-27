@@ -212,12 +212,16 @@ function showIncoming() {
   document.title = fill(W.calling_title, { person });
 }
 
+let takenBy = "";
 function showOver(kind) {
   stopRingtone();
+  document.body.classList.remove("ringing");
+  $("incoming").classList.remove("ringing");
   only("over");
   setAvatar($("overAvatar"));
-  const t = { ended: ["ended_title", "ended_hint"], gone: ["gone_title", "gone_hint"], failed: ["failed_title", "failed_hint"] }[kind];
-  $("overTitle").textContent = fill(W[t[0]], { person });
+  const t = { ended: ["ended_title", "ended_hint"], gone: ["gone_title", "gone_hint"], failed: ["failed_title", "failed_hint"],
+              taken: [takenBy ? "taken_title" : "taken_someone", "taken_hint"] }[kind];
+  $("overTitle").textContent = fill(W[t[0]], { person, name: takenBy });
   $("overHint").textContent = fill(W[t[1]], { person });
   $("retry").hidden = kind !== "failed";
   $("retry").textContent = W.try_again;
@@ -235,9 +239,12 @@ async function answer() {
   const s = session = { mic, timers: [] };
   s.peer = new Peer({ config: { iceServers: ICE }, debug: 0 });
   s.peer.on("open", () => {
-    s.conn = s.peer.connect(p.call, { metadata: { key: p.key }, reliable: true });
-    s.conn.on("data", (d) => { if (d && d.type === "bye") finish("ended"); });
-    s.conn.on("close", () => finish("ended"));
+    s.conn = s.peer.connect(p.call, { metadata: { key: p.key, who: (p.to || "").slice(0, 60) }, reliable: true });
+    s.conn.on("data", (d) => {
+      if (d && d.type === "bye") finish("ended");
+      if (d && d.type === "taken") { s.taken = String(d.by || "").slice(0, 60); finish("taken"); }
+    });
+    s.conn.on("close", () => { if (session === s) setTimeout(() => finish("ended"), 300); });
     s.timers.push(setTimeout(() => { if (session === s && !s.media) finish("failed"); }, 20000));
   });
   s.peer.on("call", (media) => {
@@ -285,6 +292,7 @@ function finish(kind) {
   const s = session;
   if (!s) return;
   session = null;
+  takenBy = s.taken || "";
   s.timers.forEach(clearTimeout);
   try { if (s.conn && s.conn.open) s.conn.send({ type: "bye" }); } catch (e) {}
   setTimeout(() => {

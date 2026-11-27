@@ -58,19 +58,38 @@
   .head p { margin: 0; font-size: 18px; color: var(--muted); }
 
   /* ---- call for help ---- */
+  #callFamily {
+    width: 100%; display: flex; align-items: center; gap: 22px; padding: 22px 26px; border: 0; cursor: pointer; text-align: left;
+    background: var(--surface); border-radius: 26px; box-shadow: var(--shadow-surface), inset 0 0 0 2px var(--live-soft);
+    transition: transform 0.25s var(--ease), box-shadow 0.25s ease;
+  }
+  #callFamily:hover { transform: translateY(-2px); box-shadow: var(--shadow-lift), inset 0 0 0 2px var(--live); }
+  #callFamily:active { transform: scale(0.985); }
+  #callFamily .phone { display: grid; place-items: center; flex: none; width: 92px; height: 92px; border-radius: 50%; background: var(--live); color: #fff; box-shadow: 0 14px 30px -14px rgb(21 128 61 / 0.7); }
+  #callFamily .phone svg { width: 42px; height: 42px; }
+  #callFamily .text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  #callFamily .eyebrow { font-size: 14px; }
+  #callFamily .big { font-size: 36px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; }
+  #callFamily .sub { font-size: 19px; color: var(--muted); }
+  .faces { display: flex; flex: none; padding-left: 14px; }
+  .faces .avatar { width: 52px; height: 52px; font-size: 17px; margin-left: -14px; box-shadow: 0 0 0 4px var(--surface); background-color: var(--surface); background-image: linear-gradient(rgb(var(--tint) / 0.3), rgb(var(--tint) / 0.3)); }
+  @media (max-width: 760px) { .faces { display: none; } }
+  #oneHead { margin-top: 22px; }
+  #oneHead h2 { font-size: 19px; color: var(--muted); font-weight: 500; }
   #helpers { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
   .helper {
-    display: flex; align-items: center; gap: 16px; padding: 16px 18px; border: 0; cursor: pointer;
+    display: flex; align-items: center; gap: 14px; padding: 12px 16px; border: 0; cursor: pointer;
     text-align: left; background: var(--surface); border-radius: 22px; box-shadow: var(--shadow-surface);
     transition: transform 0.25s var(--ease), box-shadow 0.25s ease;
   }
   .helper:hover { transform: translateY(-2px); box-shadow: var(--shadow-lift); }
   .helper:active { transform: scale(0.98); }
   .helper .who { flex: 1; min-width: 0; }
-  .helper .name { display: block; font-size: 25px; font-weight: 600; letter-spacing: -0.015em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .helper .avatar { width: 56px; height: 56px; font-size: 22px; }
+  .helper .name { display: block; font-size: 22px; font-weight: 600; letter-spacing: -0.015em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .helper .action { display: inline-flex; align-items: center; gap: 6px; font-size: 18px; font-weight: 500; color: var(--live); }
   .helper .action svg { width: 18px; height: 18px; }
-  #helpArea.attention .helper { animation: nudge 0.9s var(--ease) 2; }
+  #helpArea.attention #callFamily { animation: nudge 0.9s var(--ease) 2; }
   @keyframes nudge { 50% { transform: translateY(-4px); box-shadow: var(--shadow-lift); } }
 
   /* ---- shortcuts ---- */
@@ -120,6 +139,7 @@
   body.calling main, body.calling footer { visibility: hidden; }
   #call .inner { width: 100%; max-width: 560px; }
   #call .avatar { width: 132px; height: 132px; font-size: 50px; position: relative; }
+  #call .avatar svg { width: 52px; height: 52px; }
   #call[data-state="ringing"] .avatar::before, #call[data-state="ringing"] .avatar::after {
     content: ""; position: absolute; inset: 0; border-radius: 50%; border: 3px solid rgb(var(--tint) / 0.6);
     animation: ring 2s var(--ease) infinite;
@@ -172,7 +192,12 @@
   </div>
 
   <section id="helpArea" class="rise" style="--d:.12s" hidden>
-    <div class="head"><h2 id="helpTitle"></h2><p id="helpHint"></p></div>
+    <button id="callFamily" type="button">
+      <span class="phone" aria-hidden="true"></span>
+      <span class="text"><span class="eyebrow" id="helpTitle"></span><span class="big" id="callFamilyLabel"></span><span class="sub" id="helpHint"></span></span>
+      <span class="faces" id="faces" aria-hidden="true"></span>
+    </button>
+    <div class="head" id="oneHead"><h2 id="callOneTitle"></h2></div>
     <div id="helpers"></div>
   </section>
 
@@ -260,13 +285,8 @@ function setTalk(state) {
 
 function handle(r, heard = "") {
   show(r.reply, heard, !!r.question);
-  if (r.call_helper) { startCall(r.call_helper, true); return; }
+  if (r.call_helper || r.call_family) { startCall(r.call_helper || null, true); return; }
   say(r.reply);
-  if (r.help) {
-    const area = $("helpArea");
-    area.scrollIntoView({ behavior: "smooth", block: "center" });
-    area.classList.remove("attention"); void area.offsetWidth; area.classList.add("attention");
-  }
 }
 
 async function send(text) {
@@ -354,7 +374,6 @@ function listen() {
 // public server only introduces them. Each call has its own random code and key. The
 // helper's page must present the key, and only one helper can join.
 const ICE = [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun.cloudflare.com:3478" }];
-const RING_TIMEOUT = 75000;
 let call = null;
 
 function code(n = 24) {
@@ -362,23 +381,28 @@ function code(n = 24) {
   return Array.from(crypto.getRandomValues(new Uint8Array(n)), b => abc[b % abc.length]).join("");
 }
 function avatar(el, name) {
+  if (!name) { el.innerHTML = svg(ICONS.call); el.dataset.tint = 1; return; } // the whole family
   const i = info.helpers.findIndex(h => h.name === name);
   el.textContent = i >= 0 ? info.helpers[i].initials : name.slice(0, 1).toUpperCase();
   el.dataset.tint = Math.max(i, 0) % 6;
 }
+const first = (name) => (name || "").split(/\s+/)[0];
 
-function callScreen(state, name, reply) {
+// name: who the call is with (null while ringing the family); ringing: whose phones ring now.
+function callScreen(state, name, reply, ringing = []) {
   document.body.classList.add("calling");
   $("call").dataset.state = state;
-  avatar($("callAvatar"), name);
-  const v = { name, helper: info.helper_name };
+  avatar($("callAvatar"), name || (ringing.length === 1 ? ringing[0] : null));
+  const v = { name: first(name), helper: info.helper_name };
+  const family = !name;
+  const ringHint = ringing.length > 1 ? ui.ringing_everyone : ringing.length ? fill(ui.ringing_name, { name: first(ringing[0]) }) : "";
   const [title, hint] = {
     ready: [ui.call_getting_ready, ""],
     pick: [ui.call_getting_ready, ui.call_pick_screen],
-    start: [fill(ui.call_person, v), fill(ui.call_press_start, v)],
-    ringing: [fill(ui.call_ringing, v), ui.call_ringing_hint],
+    start: [family ? ui.call_family : fill(ui.call_person, v), family ? "" : fill(ui.call_press_start, v)],
+    ringing: family ? [ui.calling_family, ringHint] : [fill(ui.call_ringing, v), ui.call_ringing_hint],
     live: [fill(ui.call_live, v), ui.call_live_hint],
-    noanswer: [fill(ui.call_no_answer, v), ""],
+    noanswer: family ? [ui.call_nobody, ui.call_nobody_hint] : [fill(ui.call_no_answer, v), ""],
     ended: [ui.call_ended, ""],
     failed: [reply || fill(ui.call_failed, v), ""],
   }[state];
@@ -398,7 +422,7 @@ function callScreen(state, name, reply) {
     add(ui.call_close, "btn-secondary", closeCall);
   } else if (state === "noanswer" || state === "failed") {
     add(ui.call_try_again, "btn-primary", again, ICONS.call);
-    if (info.helpers.length > 1) add(ui.call_someone_else, "btn-secondary", () => { closeCall(); $("helpArea").scrollIntoView({ block: "center" }); });
+    if (!family) add(ui.call_family, "btn-secondary", () => { closeCall(); startCall(null, false); });
     add(ui.call_close, "btn-secondary", closeCall);
   } else if (state === "ended") {
     add(ui.call_close, "btn-primary", closeCall);
@@ -415,8 +439,8 @@ function callScreen(state, name, reply) {
     }
     add(ui.call_hang_up, "btn-danger", () => endCall("ended"), ICONS.hang_up);
   }
-  const first = btns.querySelector(".btn-danger, .btn-live, .btn-primary");
-  if (first) first.focus({ preventScroll: true });
+  const main = btns.querySelector(".btn-danger, .btn-live, .btn-primary");
+  if (main) main.focus({ preventScroll: true });
 }
 
 function closeCall() {
@@ -425,10 +449,11 @@ function closeCall() {
   show(ui.start_prompt);
 }
 
+// name: one person, or null to ring the family (by the route chosen in setup).
 async function startCall(name, fromVoice) {
-  if (call) return;
+  if (call || !info || !info.helpers.length) return;
   if ("speechSynthesis" in window) speechSynthesis.cancel();
-  const c = call = { name, id: "aiuta" + code(), key: code(), timers: [] };
+  const c = call = { name, wanted: name, id: "aiuta" + code(), key: code(), timers: [] };
   callScreen("ready", name);
   // If the browser shows its "choose what to share" box, tell them what to press.
   const pickHint = setTimeout(() => { if (call === c && !c.screen) callScreen("pick", name); }, 900);
@@ -451,38 +476,61 @@ async function startCall(name, fromVoice) {
   catch (e) { c.mic = null; } // they can still be seen; the helper can phone them
 
   callScreen("ringing", name);
-  say(fill(ui.call_ringing, { name }));
+  say(name ? fill(ui.call_ringing, { name: first(name) }) : ui.calling_family);
   c.peer = new Peer(c.id, { config: { iceServers: ICE }, debug: 0 });
   c.peer.on("open", async () => {
     if (c.rung) return; // reconnected to the introducing server: don't ring twice
     c.rung = true;
     try {
-      await api("/api/help/call", { name, call: c.id, key: c.key });
+      await api("/api/help/call", { name: name || "", call: c.id, key: c.key });
     } catch (e) {
       return endCall("failed", e.body && e.body.reply);
     }
-    c.timers.push(setTimeout(() => { if (call === c && !c.media) endCall("noanswer"); }, RING_TIMEOUT));
+    watchRinging(c);
   });
   c.peer.on("connection", (conn) => {
-    if (call !== c || c.conn || !conn.metadata || conn.metadata.key !== c.key) {
+    if (call !== c || !conn.metadata || conn.metadata.key !== c.key) {
       conn.on("open", () => conn.close());
       return;
     }
+    if (c.conn) { // someone else already answered: tell them, kindly
+      conn.on("open", () => { conn.send({ type: "taken", by: c.name || "" }); setTimeout(() => conn.close(), 1500); });
+      return;
+    }
     c.conn = conn;
+    c.name = c.name || String(conn.metadata.who || "").slice(0, 60) || null;
+    api("/api/help/answered", { who: c.name || "" }).catch(() => {});
     conn.on("open", () => {
       const tracks = [...c.screen.getVideoTracks(), ...(c.mic ? c.mic.getAudioTracks() : [])];
       c.media = c.peer.call(conn.peer, new MediaStream(tracks), { metadata: { key: c.key } });
       c.media.on("stream", (s) => { $("helperVoice").srcObject = s; });
       c.media.on("close", () => endCall("ended"));
       watchConnection(c);
-      callScreen("live", name);
-      say(fill(ui.call_live, { name }));
+      callScreen("live", c.name);
+      say(fill(ui.call_live, { name: first(c.name) }));
     });
     conn.on("data", (d) => { if (d && d.type === "bye") endCall("ended"); });
     conn.on("close", () => { if (call === c) endCall("ended"); });
   });
   c.peer.on("disconnected", () => { if (call === c && !c.peer.destroyed) c.peer.reconnect(); });
   c.peer.on("error", (e) => { if (call === c && !c.media && e.type !== "peer-unavailable") endCall("failed"); });
+}
+
+// While phones ring, show whose; the router (on the computer) decides who's next.
+async function watchRinging(c) {
+  let last = "";
+  while (call === c && !c.conn) {
+    let st = null;
+    try { st = await api("/api/help/status"); } catch (e) {}
+    if (call !== c || c.conn) return;
+    if (st) {
+      if (st.result === "noanswer") return endCall("noanswer");
+      if (st.result === "failed") return endCall("failed", st.reply);
+      const now = st.ringing.join("|");
+      if (now !== last) { last = now; callScreen("ringing", c.name, "", st.ringing); }
+    }
+    await sleep(700);
+  }
 }
 
 function watchConnection(c) {
@@ -511,10 +559,12 @@ function endCall(reason, reply) {
   }, 300);
   [c.screen, c.mic].forEach(s => s && s.getTracks().forEach(t => t.stop()));
   $("helperVoice").srcObject = null;
-  api("/api/help/window", { compact: false }).catch(() => {});
-  callScreen(reason, c.name, reply);
-  const v = { name: c.name, helper: info.helper_name };
-  say(reason === "noanswer" ? fill(ui.call_no_answer, v) : reason === "failed" ? (reply || fill(ui.call_failed, v)) : ui.call_ended);
+  api("/api/help/stop", {}).catch(() => {});
+  const name = c.conn ? c.name : c.wanted;
+  callScreen(reason, name, reply);
+  const v = { name: first(name), helper: info.helper_name };
+  say(reason === "noanswer" ? (name ? fill(ui.call_no_answer, v) : ui.call_nobody)
+      : reason === "failed" ? (reply || fill(ui.call_failed, v)) : ui.call_ended);
 }
 window.addEventListener("beforeunload", () => { if (call) endCall("ended"); });
 
@@ -536,6 +586,10 @@ async function init() {
   $("tilesTitle").textContent = ui.shortcuts_title;
   $("helpTitle").textContent = ui.help_title;
   $("helpHint").textContent = ui.help_hint;
+  $("callFamilyLabel").textContent = ui.call_family;
+  $("callOneTitle").textContent = ui.call_one;
+  $("callFamily").querySelector(".phone").innerHTML = svg(ICONS.call);
+  $("callFamily").onclick = () => startCall(null, false);
   $("typeBox").placeholder = ui.type_here;
   $("go").textContent = ui.go;
   $("setupLink").textContent = ui.setup_link;
@@ -559,6 +613,11 @@ async function init() {
     helpers.appendChild(b);
   }
   $("helpArea").hidden = !info.helpers.length;
+  $("oneHead").hidden = info.helpers.length < 2;
+  helpers.hidden = info.helpers.length < 2;
+  const faces = $("faces"); faces.innerHTML = "";
+  for (const h of info.helpers.slice(0, 4)) { const a = document.createElement("span"); a.className = "avatar"; avatar(a, h.name); faces.appendChild(a); }
+  api("/api/hello", {}).catch(() => {}); // the physical button waits for this before pressing
 
   const tiles = $("tiles"); tiles.innerHTML = "";
   for (const t of info.tiles) {
@@ -578,6 +637,8 @@ $("no").onclick = () => answer(false);
 $("stop").onclick = () => { if ("speechSynthesis" in window) speechSynthesis.cancel(); api("/api/stop", {}); };
 $("typeForm").onsubmit = (e) => { e.preventDefault(); const t = $("typeBox").value.trim(); if (t) { $("typeBox").value = ""; send(t); } };
 document.addEventListener("keydown", (e) => {
+  // The physical button: Aiuta presses this key into the window (see aiuta/button.py).
+  if (info && e.key === info.poke_key) { e.preventDefault(); startCall(null, false); return; }
   if (e.target.tagName === "INPUT" || e.target.tagName === "BUTTON" || call) return;
   if (e.code === "Space") { e.preventDefault(); listen(); }
 });

@@ -17,11 +17,12 @@ from __future__ import annotations
 import json
 import secrets
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import actions, calls, config, i18n, window
+from . import actions, button, calls, config, i18n, window
 from .brain import Brain
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
@@ -41,17 +42,24 @@ PUBLIC = {
 
 class AiutaServer:
     def __init__(self, port: int = DEFAULT_PORT, cfg_path=None, runner=None, key: str | None = None,
-                 desktop=None, make_provider=None, ring=None):
+                 desktop=None, make_provider=None, ring=None, notify=None, open_window=None,
+                 hardware_button: bool = False):
         self.cfg_path = cfg_path
         self.key = key or secrets.token_urlsafe(24)
         self.runner = runner or actions.Runner()
         self.desktop = desktop            # tests pass a pretend screen
         self.make_provider = make_provider  # tests pass a pretend AI
         self.ring = ring or calls.ring       # tests pass a pretend phone
+        self.notify = notify or calls.publish
         self.compact = window.compact
+        self.open_window = open_window      # the launcher's, so the button can open the window
+        self.router: calls.Router | None = None
+        self.page_seen = 0.0                # when the window last finished loading
         self.lock = threading.Lock()
         self.brain = Brain(config.load(cfg_path), runner=self.runner)
         self._load_agent()
+        self.button = button.Button(self.button_pressed) if hardware_button else None
+        self._set_button()
         self.httpd = ThreadingHTTPServer(("127.0.0.1", port), self._handler())
         self.port = self.httpd.server_address[1]
 
@@ -76,6 +84,11 @@ class AiutaServer:
                 old.stop()
             self.brain = Brain(cfg, runner=self.runner)
             self._load_agent()
+        self._set_button()
+
+    def _set_button(self) -> None:
+        if self.button is not None:
+            self.button.set_key(self.brain.cfg["help"]["button"])
 
     def agent_status(self) -> dict:
         a = self.brain.agent
@@ -104,31 +117,67 @@ class AiutaServer:
             "speak_replies": cfg["speak_replies"],
             "set_up": bool(cfg["shortcuts"] or cfg["contacts"]),
             "helpers": helpers,
+            "poke_key": button.poke_key(cfg["help"]["button"]),
             "plan": cfg["plan"] if self.brain.agent is not None else "free",
             "tiles": tiles[:MAX_TILES],
             "ui": loc.data["ui"],
         }
 
+    # ---- call for help -----------------------------------------------------
+
+    def turns(self) -> calls.Turns:
+        base = Path(self.cfg_path).parent if self.cfg_path else config.config_dir()
+        return calls.Turns(base / "turns.json")
+
     def help_call(self, body: dict) -> tuple[int, dict]:
-        """Ring a helper: the window has already started sharing and is waiting for them."""
+        """Start ringing: the family (by the chosen route), or one person by name.
+
+        The window has already started sharing the screen and is waiting for an answer.
+        """
         cfg = self.brain.cfg
         words = i18n.get(cfg["language"]).data["text"]
-        name = str(body.get("name", ""))
-        person = next((c for c in config.helpers(cfg) if c["name"].lower() == name.lower()), None)
         call_id, call_key = str(body.get("call", "")), str(body.get("key", ""))
-        if person is None:
-            return 400, {"error": "not a helper"}
         if not (calls.CODE.fullmatch(call_id) and calls.CODE.fullmatch(call_key)):
             return 400, {"error": "bad call code"}
-        link = calls.call_link(cfg, call_id, call_key)
-        try:
-            self.ring(cfg, person, link, words)
-        except calls.RingError as e:
-            print("Couldn't ring", person["name"], e)
-            return 502, {"error": "ring failed",
-                         "reply": self.brain.t("ring_failed", contact=person["name"])}
+        helpers, route = config.helpers(cfg), cfg["help"]["route"]
+        name = str(body.get("name", ""))
+        if name:
+            helpers = [c for c in helpers if c["name"].lower() == name.lower()]
+            route = "in_order"
+        if not helpers:
+            return 400, {"error": "not a helper", "reply": self.brain.t("no_helpers")}
+        with self.lock:
+            if self.router is not None:
+                self.router.stop()
+            self.router = calls.Router(cfg, call_id, call_key, words, helpers, route,
+                                       cfg["help"]["ring_seconds"], ring=self.ring,
+                                       notify=self.notify, turns=self.turns())
+            self.router.start()
         self.compact(True)
-        return 200, {"ok": True, "link": link}
+        return 200, {"ok": True, "route": route, "helpers": [h["name"] for h in helpers]}
+
+    def help_status(self) -> dict:
+        r = self.router
+        if r is None:
+            return {"ringing": [], "rung": [], "answered": "", "result": "", "route": ""}
+        st = r.status()
+        if st["result"] == "failed":
+            st["reply"] = self.brain.t("ring_failed_all")
+        return st
+
+    def button_pressed(self) -> None:
+        """The physical button: open the window if needed, then press the call key into it."""
+        r = self.router
+        if r is not None and not r.result:
+            return  # already calling
+        if not window.exists() and self.open_window is not None:
+            opened = time.monotonic()
+            self.open_window(self.url())
+            deadline = opened + 20
+            while self.page_seen < opened and time.monotonic() < deadline:
+                time.sleep(0.2)
+            time.sleep(0.5)
+        window.press_into_window(button.poke_key(self.brain.cfg["help"]["button"]))
 
     def help_invite(self, body: dict) -> tuple[int, dict]:
         """Setup: send a helper their link, or ring them once to check it works."""
@@ -165,6 +214,10 @@ class AiutaServer:
         self.httpd.serve_forever()
 
     def stop(self) -> None:
+        if self.button is not None:
+            self.button.stop()
+        if self.router is not None:
+            self.router.stop()
         self.httpd.shutdown()
         self.httpd.server_close()
 
@@ -225,6 +278,8 @@ class AiutaServer:
                     return self._json(200, server.ui_info())
                 if path == "/api/status":
                     return self._json(200, server.agent_status())
+                if path == "/api/help/status":
+                    return self._json(200, server.help_status())
                 if path == "/api/config":
                     cfg = config.load(server.cfg_path)
                     for section, field in config.SECRET_FIELDS:
@@ -286,6 +341,21 @@ class AiutaServer:
 
                 if path == "/api/help/call":
                     return self._json(*server.help_call(body))
+
+                if path == "/api/help/answered":
+                    if server.router is not None:
+                        server.router.answered_by(str(body.get("who", "")))
+                    return self._json(200, {"ok": True})
+
+                if path == "/api/help/stop":
+                    if server.router is not None:
+                        server.router.stop()
+                    server.compact(False)
+                    return self._json(200, {"ok": True})
+
+                if path == "/api/hello":
+                    server.page_seen = time.monotonic()
+                    return self._json(200, {"ok": True})
 
                 if path == "/api/help/invite":
                     return self._json(*server.help_invite(body))

@@ -102,10 +102,10 @@ def main(page: str = "") -> None:
         open_window(f"http://127.0.0.1:{port}/{page}?key={key}")
         return
     try:
-        server = AiutaServer(port=port, key=key)
+        server = AiutaServer(port=port, key=key, open_window=open_window, hardware_button=True)
     except OSError:
         # Something else has the port: use any free one for this session.
-        server = AiutaServer(port=0, key=key)
+        server = AiutaServer(port=0, key=key, open_window=open_window, hardware_button=True)
     open_window(server.url(page))
     try:
         server.serve_forever()  # keeps running quietly; the icon re-opens the window

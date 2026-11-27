@@ -35,6 +35,10 @@ MESSAGING = {"whatsapp_app", "whatsapp_web"}
 MAX_HELPERS = 6
 DEFAULT_VIEWER_URL = "https://harrycatanzariti-oss.github.io/Auita/help/"
 DEFAULT_NTFY_SERVER = "https://ntfy.sh"
+ROUTES = {"rotate", "in_order", "together"}
+RING_SECONDS = (20, 30, 45, 60)
+# Keys a physical button can send. F13-F24 are on no normal keyboard, so they're safe.
+BUTTON_KEYS = {f"F{i}": 0x6F + i for i in range(1, 25)} | {"Pause": 0x13, "ScrollLock": 0x91}
 
 DEFAULT_CONFIG: dict = {
     "person_name": "Nonno",
@@ -66,7 +70,12 @@ DEFAULT_CONFIG: dict = {
     # "Call for help": the people marked as helpers get a call on their phone and see the
     # screen in their browser. viewer_url is the page they open (it never changes per call);
     # ntfy_server sends the ring to the free ntfy app on their phone.
+    # route: "rotate" (round robin), "in_order", or "together" (everyone at once).
+    # button: a key a physical button sends (e.g. "F24") to call the family; "" for none.
     "help": {
+        "route": "rotate",
+        "ring_seconds": 30,
+        "button": "F24",
         "viewer_url": DEFAULT_VIEWER_URL,
         "ntfy_server": DEFAULT_NTFY_SERVER,
     },
@@ -205,6 +214,11 @@ def validate(cfg: dict) -> dict:
     for key, value in cfg.items():
         if key in ("basic", "plus", "help") and isinstance(value, dict):
             out[key].update({k: str(v).strip() for k, v in value.items() if k in out[key]})
+            if key == "help":
+                try:
+                    out["help"]["ring_seconds"] = int(float(out["help"]["ring_seconds"]))
+                except ValueError:
+                    out["help"]["ring_seconds"] = 30
         elif key in out:
             out[key] = value
     if out["plan"] not in PLANS:
@@ -217,6 +231,11 @@ def validate(cfg: dict) -> dict:
         out["email_service"] = "gmail"
     if out["messaging"] not in MESSAGING:
         out["messaging"] = "whatsapp_app"
+    if out["help"]["route"] not in ROUTES:
+        out["help"]["route"] = "rotate"
+    out["help"]["ring_seconds"] = min(RING_SECONDS, key=lambda s: abs(s - out["help"]["ring_seconds"]))
+    if out["help"]["button"] not in BUTTON_KEYS:
+        out["help"]["button"] = ""
     for field, default in (("viewer_url", DEFAULT_VIEWER_URL), ("ntfy_server", DEFAULT_NTFY_SERVER)):
         value = out["help"].get(field, "").rstrip("/")
         if not value.lower().startswith(("https://", "http://127.0.0.1", "http://localhost")):

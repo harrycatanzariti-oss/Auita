@@ -128,7 +128,12 @@
       "i'm lost",
       "something is wrong",
       "show someone my screen",
-      "share my screen"
+      "share my screen",
+      "call family",
+      "call the family",
+      "call my family",
+      "ring the family",
+      "get the family"
     ]
   },
   "contact_intents": {
@@ -358,7 +363,6 @@
     "agent_busy": "I'm still working on the last thing. Press Stop if you want me to stop.",
     "step_writing_email": "Writing your email to {contact}…",
     "step_writing_message": "Writing your message to {contact}…",
-    "who_to_call": "Who would you like to call? Press their picture.",
     "help_calling": "Calling {contact}. When they answer, they'll see your screen.",
     "not_a_helper": "{contact} isn't on your help list. Ask {helper} to add them.",
     "no_helpers": "Nobody is on your help list yet. Ask {helper} to set it up.",
@@ -368,7 +372,13 @@
     "ring_test": "A test from {person}'s computer. Calls for help will look like this.",
     "ring_answer": "Answer",
     "invite_subject": "Get a call when {person} needs help",
-    "invite_text": "When {person} gets stuck on the computer, Aiuta can call you so you see their screen and talk them through it. Open this link once to set it up: {link}"
+    "invite_text": "When {person} gets stuck on the computer, Aiuta can call you so you see their screen and talk them through it. Open this link once to set it up: {link}",
+    "calling_family": "Calling the family. Whoever answers will see your screen.",
+    "ring_failed_all": "I couldn't ring anyone. Check the internet, or phone the family.",
+    "missed_title": "Missed call from {person}",
+    "missed_taken": "{name} answered, so it's taken care of.",
+    "missed_hung_up": "{person} hung up.",
+    "missed_nobody": "Nobody answered. Maybe give {person} a ring."
   },
   "ui": {
     "didnt_catch": "I didn't catch that. Press the button and try again.",
@@ -392,8 +402,8 @@
     "set_up_now": "Set it up now",
     "stop": "Stop",
     "working": "Working on it…",
-    "help_title": "Stuck? Call for help",
-    "help_hint": "They'll see your screen and talk you through it.",
+    "help_title": "Stuck?",
+    "help_hint": "Someone in the family answers and sees your screen.",
     "call_person": "Call {name}",
     "shortcuts_title": "Your shortcuts",
     "call_getting_ready": "Getting ready…",
@@ -413,7 +423,14 @@
     "call_press_start": "Press the button to call {name}.",
     "call_mute": "Mute",
     "call_unmute": "Unmute",
-    "call_muted": "Your microphone is off."
+    "call_muted": "Your microphone is off.",
+    "call_family": "Call family",
+    "call_one": "Or call one person",
+    "calling_family": "Calling the family…",
+    "ringing_name": "Ringing {name}…",
+    "ringing_everyone": "Ringing everyone…",
+    "call_nobody": "Nobody answered.",
+    "call_nobody_hint": "Try again in a minute, or phone them."
   },
   "setup": {
     "title": "Aiuta Setup",
@@ -485,7 +502,7 @@
     "claude_key": "Anthropic API key",
     "privacy": "With Basic or Plus, the words on their screen are sent to the AI so it can work out what to press. It stops on bank, payment and sign-in pages, and never types passwords.",
     "help_title": "Call for help",
-    "help_intro": "Put up to 6 people on the help call list. When they press that person's picture, the person's phone rings. They answer, see the screen in their browser, and talk them through it.",
+    "help_intro": "Put up to 6 people on the help call list. When they press Call family (or a physical button, or say \"I'm stuck\"), Aiuta rings these people's phones. Whoever answers sees the screen in their browser and talks them through it.",
     "help_how": "Each helper needs the free ntfy app on their phone, once. Tick the box, save, then send them their link.",
     "helper_check": "On the help call list (sees the screen when called)",
     "send_email": "Email them the link",
@@ -502,7 +519,19 @@
     "nav_about": "About them",
     "nav_people": "People",
     "nav_shortcuts": "Shortcuts",
-    "nav_plan": "Plan"
+    "nav_plan": "Plan",
+    "route_title": "How to ring them",
+    "route_rotate": "Take turns (round robin)",
+    "route_rotate_desc": "One phone at a time, starting with a different person each call, so nobody gets every call.",
+    "route_in_order": "In order",
+    "route_in_order_desc": "One phone at a time, starting with the first person under People.",
+    "route_together": "Everyone at once",
+    "route_together_desc": "All phones ring together. The first to answer takes it, like Be My Eyes.",
+    "ring_seconds": "Ring each person for",
+    "seconds": "{n} seconds",
+    "button_title": "Physical button (optional, Windows)",
+    "button_desc": "Any USB or Bluetooth button that can be set to press a key. Set it to send this key; pressing it calls the family, even when Aiuta's window is closed.",
+    "button_none": "No button"
   },
   "helper_page": {
     "page_title": "Aiuta help",
@@ -551,6 +580,9 @@
     "stop_listening": "Stop",
     "home_title": "Aiuta help page",
     "home_hint": "This page opens when someone you help calls you from Aiuta. Ask the family member who set up Aiuta for your link.",
-    "private": "The screen goes straight from their computer to yours. Nothing is recorded, and the link stops working when the call ends."
+    "private": "The screen goes straight from their computer to yours. Nothing is recorded, and the link stops working when the call ends.",
+    "taken_title": "{name} answered",
+    "taken_someone": "Someone else answered",
+    "taken_hint": "{person} is being helped. Thank you!"
   }
 }

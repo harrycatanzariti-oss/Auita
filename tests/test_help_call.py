@@ -1,5 +1,6 @@
 """Call for help: the help call list, ringing the helper, and the pages involved."""
 import json
+import time
 import urllib.request
 
 import pytest
@@ -43,12 +44,21 @@ def test_at_most_six_helpers():
 
 def test_help_addresses_must_be_safe():
     cfg = config.validate({"help": {"viewer_url": "javascript:alert(1)", "ntfy_server": "ftp://x"}})
-    assert cfg["help"] == {"viewer_url": config.DEFAULT_VIEWER_URL,
-                           "ntfy_server": config.DEFAULT_NTFY_SERVER}
+    assert cfg["help"]["viewer_url"] == config.DEFAULT_VIEWER_URL
+    assert cfg["help"]["ntfy_server"] == config.DEFAULT_NTFY_SERVER
     cfg = config.validate({"help": {"viewer_url": "https://family.example/help",
                                     "ntfy_server": "https://ntfy.example/"}})
-    assert cfg["help"] == {"viewer_url": "https://family.example/help/",
-                           "ntfy_server": "https://ntfy.example"}
+    assert cfg["help"]["viewer_url"] == "https://family.example/help/"
+    assert cfg["help"]["ntfy_server"] == "https://ntfy.example"
+
+
+def test_route_ring_time_and_button_are_cleaned():
+    cfg = config.validate({})
+    assert (cfg["help"]["route"], cfg["help"]["ring_seconds"], cfg["help"]["button"]) == ("rotate", 30, "F24")
+    cfg = config.validate({"help": {"route": "together", "ring_seconds": "44", "button": "Pause"}})
+    assert (cfg["help"]["route"], cfg["help"]["ring_seconds"], cfg["help"]["button"]) == ("together", 45, "Pause")
+    cfg = config.validate({"help": {"route": "random", "ring_seconds": "soon", "button": "Delete"}})
+    assert (cfg["help"]["route"], cfg["help"]["ring_seconds"], cfg["help"]["button"]) == ("rotate", 30, "")
 
 
 # ---- links and the ring ----------------------------------------------------------
@@ -98,14 +108,10 @@ def brain(contacts=HELPERS, lang="en"):
     return Brain(cfg_with(contacts, language=lang), runner=actions.Runner(dry_run=True))
 
 
-def test_im_stuck_asks_who_to_call():
-    r = brain().hear("I'm stuck")
-    assert r.help and not r.call_helper and "Who would you like to call" in r.reply
-
-
-def test_im_stuck_with_one_helper_calls_them():
-    r = brain([{**CONTACTS[0], "helper": True}]).hear("I'm stuck")
-    assert r.call_helper == "Mary"
+@pytest.mark.parametrize("said", ["I'm stuck", "call the family", "I need help"])
+def test_im_stuck_calls_the_family(said):
+    r = brain().hear(said)
+    assert r.call_family and not r.call_helper and "Calling the family" in r.reply
 
 
 def test_im_stuck_without_helpers_opens_remote_help_as_before():
@@ -133,7 +139,8 @@ def test_only_helpers_can_be_help_called():
 
 def test_italian_help():
     b = brain(lang="it")
-    assert b.hear("sono bloccato").help
+    assert b.hear("sono bloccato").call_family
+    assert b.hear("chiama la famiglia").call_family
     assert b.hear("mostra lo schermo a Mary").call_helper == "Mary"
 
 
@@ -141,12 +148,15 @@ def test_italian_help():
 
 class Phone:
     def __init__(self, fail=False):
-        self.rang, self.fail = [], fail
+        self.rang, self.fail, self.notes = [], fail, []
 
     def __call__(self, cfg, helper, link, words, test=False):
         if self.fail:
             raise calls.RingError("down")
         self.rang.append((helper["name"], link, test))
+
+    def notify(self, cfg, msg):
+        self.notes.append(msg)
 
 
 @pytest.fixture
@@ -154,7 +164,8 @@ def server(tmp_path):
     path = tmp_path / "config.json"
     config.save({"person_name": "Nonno", "shortcuts": SHORTCUTS, "contacts": HELPERS}, path)
     phone = Phone()
-    s = AiutaServer(port=0, cfg_path=path, runner=actions.Runner(dry_run=True), ring=phone)
+    s = AiutaServer(port=0, cfg_path=path, runner=actions.Runner(dry_run=True), ring=phone,
+                    notify=phone.notify)
     s.compact_calls = []
     s.compact = s.compact_calls.append
     s.phone = phone
@@ -168,18 +179,50 @@ def test_window_lists_helpers_and_keeps_them_out_of_the_tiles(server):
     assert info["helpers"] == [{"name": "Mary", "initials": "M"}, {"name": "Luca Rossi", "initials": "LR"}]
     labels = [t["label"] for t in info["tiles"]]
     assert "Call Marco" in labels and "Call Mary" not in labels
-    assert info["ui"]["help_title"] == "Stuck? Call for help"
+    assert info["ui"]["call_family"] == "Call family" and info["poke_key"] == "F23"
 
 
-def test_help_call_rings_the_helper_and_moves_the_window(server):
-    status, raw = call(server, "/api/help/call", {"name": "mary", "call": CODE_A, "key": CODE_B})
-    assert status == 200
+def wait_for(fn, seconds=3):
+    deadline = time.time() + seconds
+    while time.time() < deadline:
+        if fn():
+            return True
+        time.sleep(0.02)
+    return False
+
+
+def status(server):
+    return json.loads(call(server, "/api/help/status")[1])
+
+
+def test_calling_one_helper_by_name(server):
+    status_code, raw = call(server, "/api/help/call", {"name": "mary", "call": CODE_A, "key": CODE_B})
+    assert status_code == 200 and json.loads(raw)["helpers"] == ["Mary"]
+    assert wait_for(lambda: server.phone.rang)
     name, link, test = server.phone.rang[-1]
     assert name == "Mary" and not test
-    assert link == json.loads(raw)["link"] and f"#call={CODE_A}&key={CODE_B}&from=Nonno" in link
+    assert f"#call={CODE_A}&key={CODE_B}&from=Nonno&to=Mary" in link
     assert server.compact_calls == [True]
-    assert call(server, "/api/help/window", {"compact": False})[0] == 200
+    assert status(server)["ringing"] == ["Mary"]
+    call(server, "/api/help/answered", {"who": "Mary"})
+    assert wait_for(lambda: status(server)["result"] == "answered")
+    call(server, "/api/help/stop", {})
     assert server.compact_calls == [True, False]
+    assert status(server)["result"] == "answered"  # hanging up afterwards doesn't change who took it
+
+
+def test_calling_the_family_takes_turns(server):
+    call(server, "/api/help/call", {"call": CODE_A, "key": CODE_B})
+    assert wait_for(lambda: server.phone.rang)
+    assert server.phone.rang[0][0] == "Mary"      # first call: first on the list
+    call(server, "/api/help/answered", {"who": "Mary"})
+    assert wait_for(lambda: server.router.thread and not server.router.thread.is_alive())
+    call(server, "/api/help/call", {"call": CODE_B, "key": CODE_A})
+    assert wait_for(lambda: len(server.phone.rang) == 2)
+    assert server.phone.rang[1][0] == "Luca Rossi"  # next call starts with the next person
+    call(server, "/api/help/stop", {})
+    assert wait_for(lambda: server.phone.notes)
+    assert server.phone.notes[-1]["message"] == "Nonno hung up." and server.phone.notes[-1]["priority"] == 2
 
 
 @pytest.mark.parametrize("body", [
@@ -197,11 +240,11 @@ def test_help_call_needs_the_key(server):
                 key=False)[0] == 403
 
 
-def test_help_call_says_when_it_couldnt_ring(server):
+def test_help_call_says_when_it_couldnt_ring_anyone(server):
     server.ring = Phone(fail=True)
-    status, raw = call(server, "/api/help/call", {"name": "Mary", "call": CODE_A, "key": CODE_B})
-    assert status == 502 and "couldn't ring Mary" in json.loads(raw)["reply"]
-    assert server.compact_calls == []
+    assert call(server, "/api/help/call", {"call": CODE_A, "key": CODE_B})[0] == 200
+    assert wait_for(lambda: status(server)["result"] == "failed")
+    assert "couldn't ring anyone" in status(server)["reply"]
 
 
 def test_invite_a_helper(server):
@@ -245,3 +288,98 @@ def test_window_shares_the_whole_screen_without_asking(tmp_path):
     from aiuta import launcher
     cmd = launcher.window_command("msedge.exe", "http://x", tmp_path, "it")
     assert "--auto-select-desktop-capture-source=Schermo intero" in cmd
+
+
+# ---- the router, on its own ------------------------------------------------------------
+
+class Clock:
+    """Time that jumps forward 10 seconds each time it's read, so ringing goes quickly."""
+    def __init__(self):
+        self.t = 0.0
+
+    def __call__(self):
+        self.t += 10
+        return self.t
+
+
+def router(route, helpers=None, answer_on=None, fail=(), turns=None):
+    cfg = cfg_with(person_name="Nonno")
+    people = helpers or [h for h in cfg["contacts"] if h["helper"]] + [
+        {"name": "Zia", "ring": "aiuta-zzzzzzzzzzzzzzzzzzzzzz", "helper": True}]
+    rang, notes = [], []
+    r = None
+
+    def ring_(cfg, h, link, words, test=False):
+        if h["name"] in fail:
+            raise calls.RingError("down")
+        rang.append(h["name"])
+        if answer_on and h["name"] == answer_on[0]:
+            r.answered_by(answer_on[1])
+
+    r = calls.Router(cfg, CODE_A, CODE_B, i18n.get("en").data["text"], people, route, 30,
+                     ring=ring_, notify=lambda cfg, m: notes.append(m), turns=turns, clock=Clock(), tick=0)
+    r.run()
+    return r, rang, notes
+
+
+def test_one_at_a_time_until_someone_answers():
+    r, rang, notes = router("in_order", answer_on=("Luca Rossi", "Luca Rossi"))
+    assert rang == ["Mary", "Luca Rossi"] and r.result == "answered" and r.answered == "Luca Rossi"
+    assert [n["topic"] for n in notes] == [r.helpers[0]["ring"]]  # Mary hears it's handled
+    assert notes[0]["message"] == "Luca Rossi answered, so it's taken care of."
+
+
+def test_an_earlier_person_can_still_answer():
+    # Mary was rung first; she picks up while Luca's phone is ringing.
+    r, rang, notes = router("in_order", answer_on=("Luca Rossi", "Mary"))
+    assert r.answered == "Mary" and [n["topic"] for n in notes] == [r.helpers[1]["ring"]]
+
+
+def test_nobody_answers():
+    r, rang, notes = router("in_order")
+    assert rang == ["Mary", "Luca Rossi", "Zia"] and r.result == "noanswer"
+    assert len(notes) == 3 and "Nobody answered" in notes[0]["message"]
+
+
+def test_everyone_at_once():
+    r, rang, notes = router("together", answer_on=("Zia", "Zia"))
+    assert rang == ["Mary", "Luca Rossi", "Zia"] and r.answered == "Zia" and len(notes) == 2
+
+
+def test_skips_people_who_cant_be_rung():
+    r, rang, _ = router("in_order", fail=("Mary",), answer_on=("Luca Rossi", "Luca Rossi"))
+    assert rang == ["Luca Rossi"] and r.failed == ["Mary"] and r.result == "answered"
+    r, rang, _ = router("in_order", fail=("Mary", "Luca Rossi", "Zia"))
+    assert r.result == "failed"
+
+
+def test_round_robin_takes_turns(tmp_path):
+    turns = calls.Turns(tmp_path / "turns.json")
+    firsts = []
+    for _ in range(4):
+        r, rang, _ = router("rotate", answer_on=(None, None), turns=turns)
+        firsts.append(rang[0])
+    assert firsts == ["Mary", "Luca Rossi", "Zia", "Mary"]
+    # After Zia takes a call, the next one starts with whoever comes after her.
+    router("rotate", answer_on=("Zia", "Zia"), turns=turns)
+    assert turns.next_name() == "Mary"
+
+
+def test_hanging_up_stops_the_ringing():
+    cfg = cfg_with()
+    rang = []
+    r = None
+
+    def ring_(cfg, h, link, words, test=False):
+        rang.append(h["name"])
+        r.stop()
+
+    r = calls.Router(cfg, CODE_A, CODE_B, i18n.get("en").data["text"], config.helpers(cfg), "in_order",
+                     30, ring=ring_, notify=lambda c, m: None, clock=Clock(), tick=0)
+    r.run()
+    assert rang == ["Mary"] and r.result == "stopped"
+
+
+def test_poke_key_never_clashes_with_the_button():
+    from aiuta import button
+    assert button.poke_key("F24") == "F23" and button.poke_key("F23") == "F22"

@@ -16,7 +16,8 @@ right screen, ready to use:
 | "Call Mary" / "Message Mary" | Mary's WhatsApp chat (or her video-call link) |
 | "Open the photos" | The Photos app |
 | "What's the weather like?" | Today's weather |
-| "I'm stuck" / "Show Mary my screen" | A **call for help**: Mary's phone rings and she sees their screen |
+| "I'm stuck" / "Call the family" | A **call for help**: the family's phones ring, and whoever answers sees their screen |
+| "Show Mary my screen" | The same, ringing just Mary |
 | "What can I say?" | Reads out everything they can ask for |
 
 On the **free plan** Aiuta takes them to the screen, and they press Send.
@@ -44,16 +45,29 @@ always asks *"Shall I send it?"* before anything that can't be undone (see
 
 ## Call for help
 
-Like Be My Eyes, but for the computer. In setup, tick **On the help call
-list** for a handful of people (up to 6). Their pictures appear on Aiuta's
-main screen under **Stuck? Call for help**. When they're stuck, they press a
-picture (or say "I'm stuck"):
+Like Be My Eyes, but for the computer, and the volunteers are the family. In
+setup, tick **On the help call list** for a handful of people (up to 6). A
+big green **Call family** button appears on Aiuta's main screen. When
+they're stuck they press it, press a physical button on the desk, or say
+"I'm stuck":
 
 1. Aiuta shares the screen and microphone, and moves into a corner with a big
    red **Hang up** button.
-2. That person's phone rings through the free **ntfy** app.
-3. They press **Answer**. The help page opens in their browser, on a phone or
-   a computer. They see the screen live and they can both talk.
+2. Aiuta rings the family's phones through the free **ntfy** app, in the
+   order chosen in setup:
+   - **Take turns (round robin, the default):** one phone at a time, about 30
+     seconds each, starting with a different person each call so nobody gets
+     every call.
+   - **In order:** one at a time, first on the list first.
+   - **Everyone at once:** all phones ring, and the first to answer takes it.
+3. Whoever answers presses **Answer**. The help page opens in their browser,
+   on a phone or a computer. They see the screen live and they can both talk.
+   Anyone already rung can still answer until someone does. The others get a
+   quiet "missed call, Mary answered" note. If they open the link anyway,
+   it says who's helping.
+
+They can also call one person by name: those people are listed under the
+big button.
 
 Nothing is installed on the helper's side except ntfy (no account), and
 nothing is recorded. The picture and sound go straight between the two
@@ -62,6 +76,18 @@ has its own random code that stops working when the call ends, and only the
 people Aiuta rings get a link, so a stranger can't use this to get in.
 Helpers can see and talk but can't press anything. For that, use RustDesk
 (below).
+
+### A physical button (Windows)
+
+Any USB or Bluetooth button that can be set to press a key will work: a
+one-key USB keyboard, a programmable macro pad, a big "easy button", or a
+smart button whose computer app can send a keypress. Set it to send **F24**
+(or choose another key under **Call for help → Physical button**). No normal
+keyboard has F13-F24, so nothing else uses them.
+
+Aiuta listens for that key anywhere on the computer, even when its window is
+closed or hidden behind other windows. Pressing it opens Aiuta, brings it to
+the front, and calls the family. It's one press, with no screen to read.
 
 **Setting up a helper (once):** tick the box, **Save**, then press **Email
 them the link** or **WhatsApp them the link**. They open it on their phone,
@@ -271,7 +297,8 @@ python -m aiuta try "email Mary about lunch" # test a phrase, without opening an
 | `aiuta/server.py` | The local server behind the window and the setup page. |
 | `aiuta/launcher.py` | What the desktop icon runs: starts the server and opens the window. |
 | `aiuta/web/` | The window (`index.html`), the family setup page (`setup.html`), the helper's page (`help/index.html`) and their shared look (`aiuta.css`, adapted from the Otis design). |
-| `aiuta/calls.py` | Call for help: the links and ringing the helper's phone through ntfy. |
+| `aiuta/calls.py` | Call for help: the router (round robin, in order, everyone at once), the links, and ringing phones through ntfy. |
+| `aiuta/button.py` | The physical button: listens for its key anywhere on Windows and starts a call. |
 | `aiuta/window.py` | Moves Aiuta's window into a corner during a call or while the agent works. |
 | `aiuta/locales/` | One file per language. |
 | `aiuta/agent/` | The AI agent: `loop.py` (the steps), `tools.py`, `safety.py` (the rules), `desktop.py` (reading the screen), `nova.py` and `claude.py` (the AIs). |
