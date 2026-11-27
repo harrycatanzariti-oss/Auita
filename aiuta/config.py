@@ -31,6 +31,10 @@ PLANS = {"free", "basic", "plus"}
 AGENT_MODES = {"do", "show"}
 SECRET_FIELDS = (("basic", "api_key"), ("plus", "api_key"))
 MESSAGING = {"whatsapp_app", "whatsapp_web"}
+# The few people they can call for help, who then see their screen (see aiuta/calls.py).
+MAX_HELPERS = 6
+DEFAULT_VIEWER_URL = "https://harrycatanzariti-oss.github.io/Auita/help/"
+DEFAULT_NTFY_SERVER = "https://ntfy.sh"
 
 DEFAULT_CONFIG: dict = {
     "person_name": "Nonno",
@@ -58,6 +62,13 @@ DEFAULT_CONFIG: dict = {
     "plus": {
         "api_key": "",          # an Anthropic API key (or ANTHROPIC_API_KEY)
         "model": "claude-opus-5-5",
+    },
+    # "Call for help": the people marked as helpers get a call on their phone and see the
+    # screen in their browser. viewer_url is the page they open (it never changes per call);
+    # ntfy_server sends the ring to the free ntfy app on their phone.
+    "help": {
+        "viewer_url": DEFAULT_VIEWER_URL,
+        "ntfy_server": DEFAULT_NTFY_SERVER,
     },
     "contacts": [],
     "shortcuts": [],
@@ -153,14 +164,32 @@ def _clean_contacts(items) -> list[dict]:
         phone = re.sub(r"\D", "", raw_phone)
         if raw_phone and len(phone) < 8:
             raise ConfigError(f"{name}: the phone number needs the country code, e.g. +61 412 345 678.")
+        helper = bool(c.get("helper"))
+        ring = str(c.get("ring", "")).strip()
+        if not re.fullmatch(r"[A-Za-z0-9_-]{16,64}", ring):
+            # Their private ringing channel: random, so nobody can guess it and ring them.
+            ring = new_ring_code()
         cleaned.append({
             "name": name,
             "nicknames": _words(c.get("nicknames")),
             "email": email,
             "phone": phone,
             "call_link": str(c.get("call_link", "")).strip(),
+            "helper": helper,
+            "ring": ring,
         })
+    if sum(c["helper"] for c in cleaned) > MAX_HELPERS:
+        raise ConfigError(f"Up to {MAX_HELPERS} people can be on the help call list.")
     return cleaned
+
+
+def new_ring_code() -> str:
+    return "aiuta-" + secrets.token_urlsafe(18).replace("-", "x").replace("_", "y")
+
+
+def helpers(cfg: dict) -> list[dict]:
+    """The people on the help call list, in the order the family put them."""
+    return [c for c in cfg["contacts"] if c.get("helper")]
 
 
 def validate(cfg: dict) -> dict:
@@ -174,7 +203,7 @@ def validate(cfg: dict) -> dict:
         cfg.setdefault("plus", {"api_key": old_ai.get("api_key", ""),
                                 "model": old_ai.get("model") or "claude-opus-5-5"})
     for key, value in cfg.items():
-        if key in ("basic", "plus") and isinstance(value, dict):
+        if key in ("basic", "plus", "help") and isinstance(value, dict):
             out[key].update({k: str(v).strip() for k, v in value.items() if k in out[key]})
         elif key in out:
             out[key] = value
@@ -188,6 +217,13 @@ def validate(cfg: dict) -> dict:
         out["email_service"] = "gmail"
     if out["messaging"] not in MESSAGING:
         out["messaging"] = "whatsapp_app"
+    for field, default in (("viewer_url", DEFAULT_VIEWER_URL), ("ntfy_server", DEFAULT_NTFY_SERVER)):
+        value = out["help"].get(field, "").rstrip("/")
+        if not value.lower().startswith(("https://", "http://127.0.0.1", "http://localhost")):
+            value = default.rstrip("/")
+        if field == "viewer_url" and not value.lower().endswith(".html"):
+            value += "/"
+        out["help"][field] = value
     out["shortcuts"] = _clean_shortcuts(out["shortcuts"])
     out["contacts"] = _clean_contacts(out["contacts"])
     return out

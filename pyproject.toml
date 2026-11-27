@@ -27,4 +27,4 @@ packages = ["aiuta"]
 version = { attr = "aiuta.__version__" }
 
 [tool.setuptools.package-data]
-aiuta = ["web/*", "locales/*.json"]
+aiuta = ["web/*", "web/help/*", "web/licenses/*", "locales/*.json"]

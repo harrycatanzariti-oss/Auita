@@ -16,7 +16,7 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass, field
 
-from . import actions, i18n, intents, matcher
+from . import actions, config, i18n, intents, matcher
 
 
 @dataclass
@@ -26,10 +26,13 @@ class Result:
     question: str = ""            # the shortcut we're asking "Did you mean …?" about
     heard: str = ""
     working: bool = False         # the agent has started; the window shows its progress
+    help: bool = False            # show the help call list ("I'm stuck")
+    call_helper: str = ""         # start a help call with this person, who will see the screen
 
     def to_dict(self) -> dict:
         return {"reply": self.reply, "ran": self.ran, "question": self.question,
-                "heard": self.heard, "working": self.working}
+                "heard": self.heard, "working": self.working, "help": self.help,
+                "call_helper": self.call_helper}
 
 
 @dataclass
@@ -88,6 +91,10 @@ class Brain:
         if not person:
             return Result(self.t("not_set_up", name=intent.get("contact", "")))
         who = person["name"]
+        if kind == "help_call":
+            if not person["helper"]:
+                return Result(self.t("not_a_helper", contact=who))
+            return Result(self.t("help_calling", contact=who), ran=who, call_helper=who)
         if kind == "email":
             if not person["email"]:
                 return Result(self.t("no_email", contact=who))
@@ -118,6 +125,8 @@ class Brain:
             return self.t("time", time=self.loc.time(now))
         if name == "date":
             return self.t("date", date=self.loc.date(now))
+        if name == "help_call":
+            return self.t("who_to_call")
         names = [s["name"] for s in self.cfg["shortcuts"]]
         names += [c["name"] for c in self.cfg["contacts"]]
         if not names:
@@ -163,6 +172,8 @@ class Brain:
 
         m = matcher.best_match(said, self.cfg["shortcuts"], self.loc)
         if m.score >= self.cfg["confidence_run"]:
+            if m.kind == "builtin" and m.name == "help_call":
+                return self.ask_for_help()
             if m.kind == "builtin":
                 return Result(self.builtin(m.name))
             return self.run_shortcut(m.name)
@@ -175,6 +186,18 @@ class Brain:
             return Result(self.t("did_you_mean", name=m.name), question=m.name)
 
         return Result(self.t("not_understood"))
+
+    def ask_for_help(self) -> Result:
+        """ "I'm stuck": call the one helper, or ask which one; else the old remote-help program."""
+        people = config.helpers(self.cfg)
+        if len(people) == 1:
+            return self.act({"intent": "help_call", "contact": people[0]["name"]})
+        if people:
+            return Result(self.t("who_to_call"), help=True)
+        for sc in self.cfg["shortcuts"]:
+            if sc["action"] == "remote_help":
+                return self.run_shortcut(sc["name"])
+        return Result(self.t("no_helpers"))
 
     def _start_agent(self, said: str) -> Result:
         self.pending = None

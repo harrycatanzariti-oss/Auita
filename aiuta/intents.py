@@ -5,6 +5,7 @@
 "Play Pavarotti on YouTube"          -> YouTube results for "Pavarotti"
 "How do I get to the hospital"       -> the map, with directions there
 "Call Mary" / "Message Mary"         -> WhatsApp (or their call link), on Mary
+"Show Mary my screen"                -> a help call: Mary's phone rings and she sees the screen
 
 "Email Mary saying I'll be late"     -> the same, with "I'll be late" already written in
 
@@ -131,6 +132,8 @@ def parse(said: str, cfg: dict, loc: Locale) -> dict | None:
     if not found:
         return None
     pos, intent = min(found, key=lambda f: f[0])  # whatever they said first
+    if any(f[1]["intent"] == "help_call" for f in found) and intent["intent"] == "call":
+        intent = {"intent": "help_call", "contact": intent["contact"]}  # "call Mary for help"
     if intent["intent"] in ("email", "message"):
         # "…saying I'll be late" / "…that I'll be late": the words to send.
         text = _after(norm, loc.data.get("message_words", []), loc)

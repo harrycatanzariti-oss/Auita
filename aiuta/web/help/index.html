@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<link rel="icon" href="../icon.png">
+<link rel="stylesheet" href="../aiuta.css">
+<title>Aiuta</title>
+<!--
+  The page a helper opens on their phone or computer.
+
+  #call=…&key=…&from=Nonno   a call for help: answer, see their screen, talk.
+  #ring=…&from=Nonno         set up once: get the calls through the free ntfy app,
+                             or keep this page open on a computer to ring here.
+
+  It's a plain static page: published online (see .github/workflows/pages.yml) and
+  also served by Aiuta itself at /help/. The words come from aiuta/locales/*.json.
+-->
+<style>
+  body { font-size: 17px; line-height: 1.5; min-height: 100dvh; }
+  main { max-width: 560px; margin: 0 auto; padding: max(28px, env(safe-area-inset-top)) 16px 40px; }
+  [hidden] { display: none !important; }
+  .brand { display: flex; align-items: center; gap: 10px; margin: 0 4px 22px; color: var(--muted); font-size: 14px; font-weight: 500; }
+  .brand img { width: 28px; height: 28px; border-radius: 8px; }
+  h1 { font-size: 30px; font-weight: 600; line-height: 1.15; margin: 0 0 10px; }
+  h2 { font-size: 18px; font-weight: 600; margin: 0 0 4px; }
+  p { margin: 0; }
+  .muted { color: var(--muted); }
+  .card { padding: 22px; margin-top: 14px; }
+  .center { text-align: center; }
+  .btn-lg { min-height: 60px; font-size: 19px; padding: 0 30px; }
+  .stack { display: grid; gap: 10px; margin-top: 22px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+  .note { font-size: 14px; color: var(--muted); margin-top: 22px; text-align: center; }
+  .avatar.big { width: 112px; height: 112px; font-size: 42px; position: relative; margin-bottom: 18px; }
+  .ringing .avatar.big::before, .ringing .avatar.big::after {
+    content: ""; position: absolute; inset: 0; border-radius: 50%; border: 3px solid rgb(var(--tint) / 0.6);
+    animation: ring 2s var(--ease) infinite;
+  }
+  .ringing .avatar.big::after { animation-delay: 1s; }
+  @keyframes ring { from { transform: scale(1); opacity: 1; } to { transform: scale(1.7); opacity: 0; } }
+
+  /* set-up steps */
+  ol.steps { list-style: none; counter-reset: step; padding: 0; margin: 0; }
+  ol.steps > li { counter-increment: step; display: grid; grid-template-columns: 34px 1fr; gap: 0 14px; padding: 18px 0; border-top: 1px solid var(--line); }
+  ol.steps > li > * { grid-column: 2; }
+  ol.steps > li > h2 { margin: 5px 0 4px; }
+  ol.steps > li:first-child { border-top: 0; padding-top: 4px; }
+  ol.steps > li::before {
+    content: counter(step); grid-column: 1; grid-row: 1 / span 20; align-self: start; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
+    background: var(--surface-2); font-weight: 600; font-size: 15px;
+  }
+  .code { display: flex; align-items: center; gap: 8px; margin-top: 10px; padding: 8px 8px 8px 14px; border-radius: 12px; background: var(--surface-2);
+    font-family: ui-monospace, "Cascadia Mono", Menlo, monospace; font-size: 14px; word-break: break-all; }
+  .code span { flex: 1; }
+  .code .btn { min-height: 36px; font-size: 13px; padding: 0 12px; font-family: var(--font); }
+  .row .btn { min-height: 44px; font-size: 15px; }
+  #status { font-size: 14px; margin-top: 10px; color: var(--muted); min-height: 1.5em; }
+  .listening { display: flex; align-items: center; gap: 10px; margin-top: 12px; color: var(--live); font-weight: 500; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: currentColor; animation: blink 1.6s infinite; flex: none; }
+  @keyframes blink { 50% { opacity: 0.35; } }
+
+  /* the live screen */
+  #stage { position: fixed; inset: 0; background: #05070a; color: #fff; display: flex; flex-direction: column; z-index: 10; }
+  #stage .top { display: flex; align-items: center; gap: 10px; padding: max(12px, env(safe-area-inset-top)) 16px 10px; font-size: 15px; }
+  #stage .live { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: 999px; background: rgb(74 222 128 / 0.16); color: #4ade80; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
+  #stage .who { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #stage .view { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; }
+  #screen { width: 100%; height: 100%; object-fit: contain; background: #05070a; }
+  #waiting { position: absolute; inset: 0; display: grid; place-items: center; color: rgb(255 255 255 / 0.7); }
+  #stage .hint { text-align: center; font-size: 14px; color: rgb(255 255 255 / 0.62); padding: 6px 16px 0; }
+  #stage .hint.warn { color: #fbbf24; }
+  #stage .controls { display: flex; justify-content: center; gap: 10px; padding: 12px 16px max(16px, env(safe-area-inset-bottom)); flex-wrap: wrap; }
+  #stage .controls .btn { min-height: 54px; font-size: 16px; }
+  #stage .btn-dark { background: rgb(255 255 255 / 0.12); color: #fff; }
+  #stage .btn-dark:hover { background: rgb(255 255 255 / 0.2); }
+  #stage .btn-dark[aria-pressed="true"] { background: #fff; color: #05070a; }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand"><img src="../icon.png" alt=""> <span>Aiuta</span></div>
+
+  <!-- a call is coming in -->
+  <section id="incoming" class="card center rise" hidden>
+    <span class="avatar big" id="inAvatar" aria-hidden="true"></span>
+    <h1 id="inTitle"></h1>
+    <p class="muted" id="inHint"></p>
+    <div class="stack">
+      <button class="btn btn-live btn-lg" id="answer" type="button"></button>
+    </div>
+    <p class="note" id="privateNote"></p>
+  </section>
+
+  <!-- the call is over, or couldn't connect -->
+  <section id="over" class="card center rise" hidden>
+    <span class="avatar big" id="overAvatar" aria-hidden="true"></span>
+    <h1 id="overTitle"></h1>
+    <p class="muted" id="overHint"></p>
+    <div class="stack"><button class="btn btn-secondary btn-lg" id="retry" type="button" hidden></button></div>
+  </section>
+
+  <!-- set up: get the calls -->
+  <section id="join" hidden>
+    <h1 class="rise" id="joinTitle"></h1>
+    <p class="muted rise" style="--d:.05s" id="joinIntro"></p>
+    <div class="card rise" style="--d:.1s">
+      <ol class="steps">
+        <li>
+          <h2 data-t="step_app"></h2>
+          <div class="row">
+            <a class="btn btn-secondary" href="https://play.google.com/store/apps/details?id=io.heckel.ntfy" target="_blank" rel="noopener" data-t="android"></a>
+            <a class="btn btn-secondary" href="https://apps.apple.com/app/ntfy/id1625396347" target="_blank" rel="noopener" data-t="iphone"></a>
+          </div>
+        </li>
+        <li>
+          <h2 id="subTitle"></h2>
+          <div class="row"><a class="btn btn-primary" id="openNtfy" href="#" data-t="open_in_ntfy"></a></div>
+          <p class="muted" style="margin-top:12px;font-size:15px" data-t="manual"></p>
+          <div class="code"><span id="codeText"></span><button class="btn btn-secondary" id="copyCode" type="button" data-t="copy_code"></button></div>
+        </li>
+        <li>
+          <h2 data-t="step_loud"></h2>
+          <p class="muted" style="font-size:15px" data-t="loud_hint"></p>
+        </li>
+        <li>
+          <h2 data-t="step_test"></h2>
+          <div class="row"><button class="btn btn-secondary" id="sendTest" type="button" data-t="send_test"></button></div>
+          <p id="status" role="status"></p>
+        </li>
+      </ol>
+    </div>
+    <div class="card rise" style="--d:.15s">
+      <h2 data-t="computer_title"></h2>
+      <p class="muted" style="font-size:15px" data-t="computer_hint"></p>
+      <div class="row" id="listenRow"><button class="btn btn-secondary" id="listen" type="button" data-t="listen_on"></button></div>
+      <div class="listening" id="listeningRow" hidden><span class="dot"></span><span id="listeningText"></span>
+        <button class="btn btn-ghost" id="stopListening" type="button" data-t="stop_listening"></button></div>
+    </div>
+    <p class="note" data-t="private"></p>
+  </section>
+
+  <!-- opened with no link -->
+  <section id="home" class="card center rise" hidden>
+    <h1 data-t="home_title"></h1>
+    <p class="muted" data-t="home_hint"></p>
+  </section>
+</main>
+
+<div id="stage" hidden>
+  <div class="top"><span class="live"><span class="dot"></span><span data-t="live"></span></span><span class="who" id="stageWho"></span></div>
+  <div class="view">
+    <video id="screen" autoplay playsinline></video>
+    <div id="waiting" data-t="connecting"></div>
+  </div>
+  <p class="hint" id="stageHint"></p>
+  <div class="controls">
+    <button class="btn btn-dark" id="mute" type="button" aria-pressed="false"></button>
+    <button class="btn btn-dark" id="full" type="button" data-t="fullscreen"></button>
+    <button class="btn btn-danger" id="hangup" type="button" data-t="hang_up"></button>
+  </div>
+</div>
+
+<script src="../peerjs.min.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const fill = (s, vars) => String(s || "").replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m));
+const ICE = [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun.cloudflare.com:3478" }];
+const CODE = /^[A-Za-z0-9_-]{16,64}$/;
+const SAVED = "aiuta-helper-rings";
+let W = {}, person = "";
+
+function params() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  return Object.fromEntries(h.entries());
+}
+function translate() {
+  document.querySelectorAll("[data-t]").forEach(el => { if (W[el.dataset.t]) el.textContent = W[el.dataset.t]; });
+}
+function initials(n) {
+  const p = n.trim().split(/\s+/).filter(Boolean);
+  return !p.length ? "?" : p.length === 1 ? p[0][0].toUpperCase() : (p[0][0] + p[p.length - 1][0]).toUpperCase();
+}
+function setAvatar(el) { el.textContent = initials(person || "?"); el.dataset.tint = 0; }
+function only(id) {
+  for (const s of ["incoming", "over", "join", "home"]) $(s).hidden = s !== id;
+  $("stage").hidden = true;
+}
+
+async function loadWords() {
+  const want = (navigator.language || "en").slice(0, 2).toLowerCase();
+  const get = (l) => fetch(`../locales/${l}.json`).then(r => r.ok ? r.json() : {}).catch(() => ({}));
+  const [en, mine] = await Promise.all([get("en"), want === "en" ? {} : get(want)]);
+  W = { ...(en.helper_page || {}), ...(mine.helper_page || {}) };
+  if (mine.helper_page) document.documentElement.lang = want;
+}
+
+// ---- answering a call ----
+let session = null;
+
+function showIncoming() {
+  only("incoming");
+  document.body.classList.add("ringing");
+  $("incoming").classList.add("ringing");
+  setAvatar($("inAvatar"));
+  $("inTitle").textContent = fill(W.calling_title, { person });
+  $("inHint").textContent = W.calling_hint;
+  $("answer").textContent = W.answer;
+  $("privateNote").textContent = W.private;
+  document.title = fill(W.calling_title, { person });
+}
+
+function showOver(kind) {
+  stopRingtone();
+  only("over");
+  setAvatar($("overAvatar"));
+  const t = { ended: ["ended_title", "ended_hint"], gone: ["gone_title", "gone_hint"], failed: ["failed_title", "failed_hint"] }[kind];
+  $("overTitle").textContent = fill(W[t[0]], { person });
+  $("overHint").textContent = fill(W[t[1]], { person });
+  $("retry").hidden = kind !== "failed";
+  $("retry").textContent = W.try_again;
+  document.title = W.page_title || "Aiuta";
+}
+
+async function answer() {
+  const p = params();
+  stopRingtone();
+  $("answer").disabled = true;
+  $("answer").textContent = W.connecting;
+  let mic = null;
+  try { mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }); }
+  catch (e) { mic = null; }
+  const s = session = { mic, timers: [] };
+  s.peer = new Peer({ config: { iceServers: ICE }, debug: 0 });
+  s.peer.on("open", () => {
+    s.conn = s.peer.connect(p.call, { metadata: { key: p.key }, reliable: true });
+    s.conn.on("data", (d) => { if (d && d.type === "bye") finish("ended"); });
+    s.conn.on("close", () => finish("ended"));
+    s.timers.push(setTimeout(() => { if (session === s && !s.media) finish("failed"); }, 20000));
+  });
+  s.peer.on("call", (media) => {
+    if (media.peer !== p.call || !media.metadata || media.metadata.key !== p.key) { media.close(); return; }
+    s.media = media;
+    media.answer(mic || undefined);
+    media.on("stream", (stream) => {
+      const v = $("screen");
+      v.srcObject = stream;
+      v.play().catch(() => {});
+      $("waiting").hidden = true;
+    });
+    media.on("close", () => finish("ended"));
+    const pc = media.peerConnection;
+    if (pc) pc.addEventListener("iceconnectionstatechange", () => {
+      const st = pc.iceConnectionState;
+      if (st === "failed") finish("failed");
+      else if (st === "disconnected") s.timers.push(setTimeout(() => {
+        if (session === s && pc.iceConnectionState === "disconnected") finish("ended");
+      }, 8000));
+    });
+    showStage();
+  });
+  s.peer.on("error", (e) => {
+    if (session !== s) return;
+    if (e.type === "peer-unavailable") finish("gone");
+    else if (!s.media) finish("failed");
+  });
+}
+
+function showStage() {
+  only(null);
+  $("stage").hidden = false;
+  $("waiting").hidden = false;
+  $("stageWho").textContent = fill(W.watching, { person });
+  const hint = $("stageHint");
+  hint.textContent = session.mic ? W.watching_hint : W.no_mic;
+  hint.classList.toggle("warn", !session.mic);
+  const m = $("mute");
+  m.textContent = W.mute; m.setAttribute("aria-pressed", "false"); m.disabled = !session.mic;
+  document.title = fill(W.watching, { person });
+}
+
+function finish(kind) {
+  const s = session;
+  if (!s) return;
+  session = null;
+  s.timers.forEach(clearTimeout);
+  try { if (s.conn && s.conn.open) s.conn.send({ type: "bye" }); } catch (e) {}
+  setTimeout(() => {
+    try { s.media && s.media.close(); } catch (e) {}
+    try { s.conn && s.conn.close(); } catch (e) {}
+    try { s.peer && s.peer.destroy(); } catch (e) {}
+  }, 300);
+  if (s.mic) s.mic.getTracks().forEach(t => t.stop());
+  $("screen").srcObject = null;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  $("answer").disabled = false;
+  showOver(kind);
+}
+
+$("answer").onclick = answer;
+$("retry").onclick = () => { showIncoming(); answer(); };
+$("hangup").onclick = () => finish("ended");
+$("mute").onclick = () => {
+  const t = session && session.mic && session.mic.getAudioTracks()[0];
+  if (!t) return;
+  t.enabled = !t.enabled;
+  $("mute").textContent = t.enabled ? W.mute : W.unmute;
+  $("mute").setAttribute("aria-pressed", String(!t.enabled));
+};
+$("full").onclick = () => {
+  const v = $("screen");
+  if (document.fullscreenElement) document.exitFullscreen();
+  else if ($("stage").requestFullscreen) $("stage").requestFullscreen().catch(() => {});
+  else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen(); // iPhone
+};
+window.addEventListener("beforeunload", () => { if (session) finish("ended"); });
+
+// ---- set up: getting the calls ----
+let ntfy = "https://ntfy.sh", listener = null, ringtone = null;
+
+function showJoin(p) {
+  only("join");
+  $("joinTitle").textContent = fill(W.join_title, { person });
+  $("joinIntro").textContent = fill(W.join_intro, { person });
+  $("subTitle").textContent = fill(W.step_subscribe, { person });
+  const host = ntfy.replace(/^https?:\/\//, "");
+  $("openNtfy").href = `ntfy://${host}/${p.ring}?display=${encodeURIComponent(person)}`;
+  $("codeText").textContent = ntfy === "https://ntfy.sh" ? p.ring : `${ntfy}/${p.ring}`;
+  document.title = fill(W.join_title, { person });
+  remember(p.ring, person, ntfy);
+}
+
+function remember(ring, from, server) {
+  try {
+    const list = JSON.parse(localStorage.getItem(SAVED) || "[]").filter(x => x.ring !== ring);
+    list.unshift({ ring, from, server });
+    localStorage.setItem(SAVED, JSON.stringify(list.slice(0, 6)));
+  } catch (e) {}
+}
+function saved() { try { return JSON.parse(localStorage.getItem(SAVED) || "[]"); } catch (e) { return []; } }
+
+$("copyCode").onclick = async () => {
+  try { await navigator.clipboard.writeText($("codeText").textContent); $("copyCode").textContent = W.copied; }
+  catch (e) { prompt("", $("codeText").textContent); }
+};
+$("sendTest").onclick = async () => {
+  const p = params();
+  try {
+    const r = await fetch(ntfy, { method: "POST", body: JSON.stringify({
+      topic: p.ring, title: fill(W.test_title, { person }), message: W.test_body, priority: 5, tags: ["telephone_receiver"],
+    }) });
+    if (!r.ok) throw new Error(r.status);
+    $("status").textContent = W.test_sent;
+  } catch (e) { $("status").textContent = W.test_failed; }
+};
+
+// Ring on this computer: listen to the same ringing channel while the page is open.
+function startListening(ring, server, from) {
+  stopListening();
+  unlockAudio();
+  if ("Notification" in window && Notification.permission === "default") Notification.requestPermission().catch(() => {});
+  listener = new EventSource(`${server}/${encodeURIComponent(ring)}/sse`);
+  listener.onmessage = (e) => {
+    let m; try { m = JSON.parse(e.data); } catch (err) { return; }
+    const link = m.click || "";
+    const here = location.origin + location.pathname;
+    if (!link.startsWith(here + "#call=")) return; // only our own call links
+    ringtoneStart();
+    if ("Notification" in window && Notification.permission === "granted") {
+      try { const n = new Notification(m.title || "", { body: m.message || "", requireInteraction: true }); n.onclick = () => { window.focus(); open(link); }; } catch (err) {}
+    }
+    open(link);
+  };
+  $("listenRow").hidden = true;
+  $("listeningRow").hidden = false;
+  $("listeningText").textContent = fill(W.listening, { person: from });
+  function open(link) { if (location.href !== link) { location.href = link; } }
+}
+function stopListening() {
+  if (listener) listener.close();
+  listener = null;
+  $("listenRow").hidden = false;
+  $("listeningRow").hidden = true;
+}
+$("listen").onclick = () => { const p = params(); startListening(p.ring, ntfy, person); };
+$("stopListening").onclick = stopListening;
+
+// A gentle two-tone ring, made in the browser (no sound files to download).
+let audio = null;
+function unlockAudio() { try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) {} }
+function ringtoneStart() {
+  if (!audio || ringtone) return;
+  const burst = () => {
+    [0, 0.45].forEach((at) => {
+      const o = audio.createOscillator(), g = audio.createGain();
+      o.frequency.value = at ? 660 : 880; o.type = "sine";
+      g.gain.setValueAtTime(0, audio.currentTime + at);
+      g.gain.linearRampToValueAtTime(0.25, audio.currentTime + at + 0.03);
+      g.gain.linearRampToValueAtTime(0, audio.currentTime + at + 0.38);
+      o.connect(g).connect(audio.destination);
+      o.start(audio.currentTime + at); o.stop(audio.currentTime + at + 0.4);
+    });
+  };
+  burst();
+  ringtone = setInterval(burst, 2500);
+  setTimeout(stopRingtone, 75000);
+}
+function stopRingtone() { if (ringtone) clearInterval(ringtone); ringtone = null; }
+
+// ---- which page to show ----
+function route() {
+  const p = params();
+  person = (p.from || "").slice(0, 60);
+  if (p.server && /^https:\/\//.test(p.server)) ntfy = p.server.replace(/\/+$/, "");
+  if (p.call && p.key && CODE.test(p.call) && CODE.test(p.key)) {
+    if (session) finish("ended");
+    showIncoming();
+    if (listener) ringtoneStart();
+  } else if (p.ring && CODE.test(p.ring)) {
+    showJoin(p);
+  } else {
+    const s = saved()[0];
+    if (s) { location.hash = new URLSearchParams({ ring: s.ring, from: s.from, ...(s.server !== "https://ntfy.sh" ? { server: s.server } : {}) }).toString(); return; }
+    only("home");
+  }
+}
+
+(async () => {
+  await loadWords();
+  translate();
+  document.title = W.page_title || "Aiuta";
+  route();
+  window.addEventListener("hashchange", route);
+})();
+</script>
+</body>
+</html>

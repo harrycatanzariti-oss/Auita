@@ -51,7 +51,14 @@ def find_browser() -> str | None:
     return None
 
 
-def window_command(browser: str, url: str, profile: Path) -> list[str]:
+# What Edge calls the whole screen in its "choose what to share" box, by language. With
+# this, a help call shares the screen straight away instead of asking them to pick.
+# If it doesn't match (another language, two monitors), the box appears and the
+# window tells them what to press.
+SCREEN_NAMES = {"en": "Entire screen", "it": "Schermo intero"}
+
+
+def window_command(browser: str, url: str, profile: Path, lang: str = "en") -> list[str]:
     return [
         browser,
         f"--app={url}",
@@ -60,6 +67,7 @@ def window_command(browser: str, url: str, profile: Path) -> list[str]:
         "--no-first-run",
         "--no-default-browser-check",
         "--disable-features=Translate",
+        f"--auto-select-desktop-capture-source={SCREEN_NAMES.get(lang, SCREEN_NAMES['en'])}",
     ]
 
 
@@ -70,7 +78,11 @@ def open_window(url: str) -> None:
     if browser:
         profile = config.config_dir() / "window"
         profile.mkdir(parents=True, exist_ok=True)
-        subprocess.Popen(window_command(browser, url, profile))
+        try:
+            lang = config.load()["language"]
+        except Exception:
+            lang = "en"
+        subprocess.Popen(window_command(browser, url, profile, lang))
     else:
         webbrowser.open(url, new=1)
 

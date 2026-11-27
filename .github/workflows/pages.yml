@@ -1,0 +1,43 @@
+name: Helper page
+
+# Publishes the page relatives open when they're called for help (aiuta/web/help/)
+# to GitHub Pages, at https://<owner>.github.io/<repo>/help/
+# One-time: Settings -> Pages -> Source: "GitHub Actions".
+
+on:
+  push:
+    branches: [main]
+    paths: ["aiuta/web/**", "aiuta/locales/**", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect the helper page and what it needs (nothing from the settings)
+        run: |
+          mkdir -p site/help site/locales site/licenses
+          cp aiuta/web/help/index.html site/help/
+          cp aiuta/web/aiuta.css aiuta/web/peerjs.min.js aiuta/web/geist.woff2 aiuta/web/icon.png site/
+          cp aiuta/web/licenses/* site/licenses/
+          cp aiuta/locales/*.json site/locales/
+          touch site/.nojekyll
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deployment
+        uses: actions/deploy-pages@v4

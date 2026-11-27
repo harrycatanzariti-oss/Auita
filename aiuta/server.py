@@ -2,6 +2,7 @@
 
 - "/"       the window they use: the big Talk button and the picture tiles
 - "/setup"  the family setup page: people, shortcuts, language
+- "/help/"  the page a helper opens to see the screen (also published online, see aiuta/calls.py)
 
 Listening and talking happen in the window, using the speech recognition and
 voices built into Microsoft Edge, so Aiuta needs no speech software of its
@@ -20,23 +21,34 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import actions, config, i18n
+from . import actions, calls, config, i18n, window
 from .brain import Brain
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
 MASK = "••••••••"
 DEFAULT_PORT = 47610
 MAX_TILES = 8
+# Files anyone may load: the helper's page and what it needs. No settings, nothing private.
+PUBLIC = {
+    "/icon.png": ("icon.png", "image/png"),
+    "/aiuta.css": ("aiuta.css", "text/css; charset=utf-8"),
+    "/geist.woff2": ("geist.woff2", "font/woff2"),
+    "/peerjs.min.js": ("peerjs.min.js", "text/javascript; charset=utf-8"),
+    "/help/": ("help/index.html", "text/html; charset=utf-8"),
+    "/help/index.html": ("help/index.html", "text/html; charset=utf-8"),
+}
 
 
 class AiutaServer:
     def __init__(self, port: int = DEFAULT_PORT, cfg_path=None, runner=None, key: str | None = None,
-                 desktop=None, make_provider=None):
+                 desktop=None, make_provider=None, ring=None):
         self.cfg_path = cfg_path
         self.key = key or secrets.token_urlsafe(24)
         self.runner = runner or actions.Runner()
         self.desktop = desktop            # tests pass a pretend screen
         self.make_provider = make_provider  # tests pass a pretend AI
+        self.ring = ring or calls.ring       # tests pass a pretend phone
+        self.compact = window.compact
         self.lock = threading.Lock()
         self.brain = Brain(config.load(cfg_path), runner=self.runner)
         self._load_agent()
@@ -77,11 +89,13 @@ class AiutaServer:
     def ui_info(self) -> dict:
         cfg = self.brain.cfg
         loc = i18n.get(cfg["language"])
-        tiles = [{"kind": "shortcut", "name": s["name"], "label": s["name"]}
+        tiles = [{"kind": "shortcut", "name": s["name"], "label": s["name"], "action": s["action"]}
                  for s in cfg["shortcuts"]]
-        tiles += [{"kind": "contact", "name": c["name"],
+        tiles += [{"kind": "contact", "name": c["name"], "action": "call",
                    "label": loc.data["ui"]["call_tile"].format(name=c["name"])}
-                  for c in cfg["contacts"] if c["phone"] or c["call_link"]]
+                  for c in cfg["contacts"] if (c["phone"] or c["call_link"]) and not c["helper"]]
+        helpers = [{"name": c["name"], "initials": calls.initials(c["name"])}
+                   for c in config.helpers(cfg)]
         return {
             "lang": loc.lang,
             "speech": loc.data["speech"],
@@ -89,10 +103,58 @@ class AiutaServer:
             "helper_name": cfg["helper_name"],
             "speak_replies": cfg["speak_replies"],
             "set_up": bool(cfg["shortcuts"] or cfg["contacts"]),
+            "helpers": helpers,
             "plan": cfg["plan"] if self.brain.agent is not None else "free",
             "tiles": tiles[:MAX_TILES],
             "ui": loc.data["ui"],
         }
+
+    def help_call(self, body: dict) -> tuple[int, dict]:
+        """Ring a helper: the window has already started sharing and is waiting for them."""
+        cfg = self.brain.cfg
+        words = i18n.get(cfg["language"]).data["text"]
+        name = str(body.get("name", ""))
+        person = next((c for c in config.helpers(cfg) if c["name"].lower() == name.lower()), None)
+        call_id, call_key = str(body.get("call", "")), str(body.get("key", ""))
+        if person is None:
+            return 400, {"error": "not a helper"}
+        if not (calls.CODE.fullmatch(call_id) and calls.CODE.fullmatch(call_key)):
+            return 400, {"error": "bad call code"}
+        link = calls.call_link(cfg, call_id, call_key)
+        try:
+            self.ring(cfg, person, link, words)
+        except calls.RingError as e:
+            print("Couldn't ring", person["name"], e)
+            return 502, {"error": "ring failed",
+                         "reply": self.brain.t("ring_failed", contact=person["name"])}
+        self.compact(True)
+        return 200, {"ok": True, "link": link}
+
+    def help_invite(self, body: dict) -> tuple[int, dict]:
+        """Setup: send a helper their link, or ring them once to check it works."""
+        cfg = self.brain.cfg  # saved settings only: the ringing code must already be stored
+        loc = i18n.get(cfg["language"])
+        name = str(body.get("name", ""))
+        person = next((c for c in config.helpers(cfg) if c["name"].lower() == name.lower()), None)
+        if person is None:
+            return 400, {"error": loc.data["setup"]["save_first"]}
+        link = calls.join_link(cfg, person)
+        how = body.get("how")
+        text = loc.t("invite_text", person=cfg["person_name"], link=link)
+        if how == "test":
+            try:
+                self.ring(cfg, person, link, loc.data["text"], test=True)
+            except calls.RingError:
+                return 502, {"error": loc.t("ring_failed", contact=person["name"],
+                                            helper=cfg["helper_name"])}
+            return 200, {"reply": loc.data["setup"]["test_rang"].format(name=person["name"])}
+        if how in ("email", "whatsapp"):
+            brain = Brain(cfg, runner=self.runner)
+            subject = loc.t("invite_subject", person=cfg["person_name"])
+            intent = {"intent": "email" if how == "email" else "message",
+                      "contact": person["name"], "subject": subject, "text": text}
+            return 200, brain.act(intent).to_dict()
+        return 200, {"link": link, "text": text}
 
     # ---- running -----------------------------------------------------------
 
@@ -139,8 +201,18 @@ class AiutaServer:
                 path = urlparse(self.path).path
                 if path == "/ping":
                     return self._json(200, {"app": "aiuta"})
-                if path == "/icon.png":
-                    return self._send(200, (WEB_DIR / "icon.png").read_bytes(), "image/png")
+                if path == "/help":
+                    self.send_response(301)
+                    self.send_header("Location", "/help/")
+                    self.end_headers()
+                    return
+                if path in PUBLIC:
+                    name, ctype = PUBLIC[path]
+                    return self._send(200, (WEB_DIR / name).read_bytes(), ctype)
+                if path.startswith("/locales/") and path[9:-5] in i18n.available() \
+                        and path.endswith(".json"):
+                    return self._send(200, (i18n.LOCALE_DIR / path[9:]).read_bytes(),
+                                      "application/json; charset=utf-8")
                 if path in ("/", "/setup"):
                     if not self._page_key_ok():
                         return self._send(403, b"Please open Aiuta from its desktop icon.",
@@ -210,6 +282,16 @@ class AiutaServer:
                     except config.ConfigError as e:
                         return self._json(400, {"error": str(e)})
                     server.reload(cfg)
+                    return self._json(200, {"ok": True})
+
+                if path == "/api/help/call":
+                    return self._json(*server.help_call(body))
+
+                if path == "/api/help/invite":
+                    return self._json(*server.help_invite(body))
+
+                if path == "/api/help/window":
+                    server.compact(bool(body.get("compact")))
                     return self._json(200, {"ok": True})
 
                 if path == "/api/test":

@@ -130,7 +130,6 @@ class WindowsDesktop(Desktop):
 
         self.auto = auto
         self._window = None
-        self._saved_rect = None
 
     def _target_window(self):
         """The top window that isn't Aiuta itself or the taskbar."""
@@ -214,29 +213,9 @@ class WindowsDesktop(Desktop):
         self.auto.SendKeys(_KEYS[key])
 
     def compact(self, on: bool) -> None:
-        import ctypes
+        from .. import window
 
-        user32 = ctypes.windll.user32
-        hwnd = user32.FindWindowW(None, "Aiuta")
-        if not hwnd:
-            return
-        HWND_TOPMOST, HWND_NOTOPMOST, SWP_SHOWWINDOW = -1, -2, 0x40
-
-        class RECT(ctypes.Structure):
-            _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long),
-                        ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
-
-        if on:
-            r = RECT()
-            user32.GetWindowRect(hwnd, ctypes.byref(r))
-            self._saved_rect = (r.left, r.top, r.right - r.left, r.bottom - r.top)
-            sw, sh = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
-            w, h = 440, 420
-            user32.SetWindowPos(hwnd, HWND_TOPMOST, sw - w - 16, sh - h - 64, w, h, SWP_SHOWWINDOW)
-        elif self._saved_rect:
-            x, y, w, h = self._saved_rect
-            user32.SetWindowPos(hwnd, HWND_NOTOPMOST, x, y, w, h, SWP_SHOWWINDOW)
-            self._saved_rect = None
+        window.compact(on)
 
 
 def default_desktop() -> Desktop:

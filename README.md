@@ -16,7 +16,7 @@ right screen, ready to use:
 | "Call Mary" / "Message Mary" | Mary's WhatsApp chat (or her video-call link) |
 | "Open the photos" | The Photos app |
 | "What's the weather like?" | Today's weather |
-| "I'm stuck" | Remote help, so family can connect |
+| "I'm stuck" / "Show Mary my screen" | A **call for help**: Mary's phone rings and she sees their screen |
 | "What can I say?" | Reads out everything they can ask for |
 
 On the **free plan** Aiuta takes them to the screen, and they press Send.
@@ -41,6 +41,42 @@ always asks *"Shall I send it?"* before anything that can't be undone (see
 - **An AI that does it for them, cheaply.** On the Basic plan, Amazon Nova
   does the steps on screen ("email Mary that I'll be late" → written, checked,
   sent once they say yes), at a fraction of a cent per task.
+
+## Call for help
+
+Like Be My Eyes, but for the computer. In setup, tick **On the help call
+list** for a handful of people (up to 6). Their pictures appear on Aiuta's
+main screen under **Stuck? Call for help**. When they're stuck, they press a
+picture (or say "I'm stuck"):
+
+1. Aiuta shares the screen and microphone, and moves into a corner with a big
+   red **Hang up** button.
+2. That person's phone rings through the free **ntfy** app.
+3. They press **Answer**. The help page opens in their browser, on a phone or
+   a computer. They see the screen live and they can both talk.
+
+Nothing is installed on the helper's side except ntfy (no account), and
+nothing is recorded. The picture and sound go straight between the two
+browsers (WebRTC); the free PeerJS server only introduces them. Every call
+has its own random code that stops working when the call ends, and only the
+people Aiuta rings get a link, so a stranger can't use this to get in.
+Helpers can see and talk but can't press anything. For that, use RustDesk
+(below).
+
+**Setting up a helper (once):** tick the box, **Save**, then press **Email
+them the link** or **WhatsApp them the link**. They open it on their phone,
+install ntfy, press **Open in ntfy**, and **Send a test call**. On a
+computer they can instead keep the page open and press **Ring on this
+computer**.
+
+**For whoever runs this repo:** the help page is published by
+`.github/workflows/pages.yml`. Turn it on once in **Settings → Pages →
+Source: GitHub Actions**. Anyone hosting their own copy can change the
+address in setup, under **Call for help → Advanced**.
+
+> Some home and mobile networks block direct connections. When that
+> happens the helper sees "Couldn't connect". Adding a TURN relay would fix
+> it, but there isn't one built in yet.
 
 ## Install on Windows (one click)
 
@@ -75,9 +111,10 @@ Connect to their computer with **RustDesk** (free, recommended),
 **TeamViewer**, **AnyDesk** or **Chrome Remote Desktop**, then open
 **Aiuta setup (for family)** from the Start menu.
 
-To let them ask for help, add a **Remote help** shortcut pointing at the
-remote-desktop program. When they say "I'm stuck", it opens and shows the
-code they read out to you on the phone.
+For everyday help, use [Call for help](#call-for-help) instead. If you also
+need to take control of their computer, add a **Remote help** shortcut
+pointing at the remote-desktop program. When nobody is on the help call
+list, "I'm stuck" opens it, showing the code they read out to you.
 
 > **About TeamViewer:** it's only free for personal use, and it sometimes
 > flags regular family support as commercial use. RustDesk has no such limit.
@@ -233,10 +270,13 @@ python -m aiuta try "email Mary about lunch" # test a phrase, without opening an
 | `aiuta/actions.py` | Opens apps, websites, folders and links on Windows, macOS and Linux. |
 | `aiuta/server.py` | The local server behind the window and the setup page. |
 | `aiuta/launcher.py` | What the desktop icon runs: starts the server and opens the window. |
-| `aiuta/web/` | The window (`index.html`) and the family setup page (`setup.html`). |
+| `aiuta/web/` | The window (`index.html`), the family setup page (`setup.html`), the helper's page (`help/index.html`) and their shared look (`aiuta.css`, adapted from the Otis design). |
+| `aiuta/calls.py` | Call for help: the links and ringing the helper's phone through ntfy. |
+| `aiuta/window.py` | Moves Aiuta's window into a corner during a call or while the agent works. |
 | `aiuta/locales/` | One file per language. |
 | `aiuta/agent/` | The AI agent: `loop.py` (the steps), `tools.py`, `safety.py` (the rules), `desktop.py` (reading the screen), `nova.py` and `claude.py` (the AIs). |
 | `installer/` | The Windows installer (Inno Setup), icon and build entry point. |
+| `.github/workflows/pages.yml` | Publishes the helper's page to GitHub Pages. |
 | `.github/workflows/windows.yml` | Tests and builds `Aiuta-Setup.exe` on every push. A tag like `v0.2.0` publishes a release. |
 
 ### Releasing a new version
@@ -245,6 +285,9 @@ On GitHub: **Actions** → **Windows installer** → **Run workflow**, type the
 version (e.g. `0.3.0`), and press **Run workflow**. GitHub builds and tests
 the installer on Windows and publishes a release with `Aiuta-Setup.exe`.
 Pushing a tag like `v0.3.0` does the same.
+
+Bundled third-party files: PeerJS (MIT) and the Geist typeface (SIL Open
+Font License). Their licenses are in `aiuta/web/licenses/`.
 
 ## License and business model
 
